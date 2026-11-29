@@ -102,14 +102,6 @@ function setSel(p, add) {
 }
 function record(ids) { undo.push(ids.map(id => [id, edits[id] ? {...edits[id]} : null])); }
 function refresh() { save(); legend(); list(); info(); draw(); }
-function hull(ps) {                       // convex hull of all outline points (monotone chain)
-  const P = []; ps.forEach(p => { for (let k = 0; k < p.pts.length; k += 2) P.push([p.pts[k], p.pts[k + 1]]); });
-  P.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
-  for (const p of P) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
-  for (let i = P.length - 1; i >= 0; i--) { const p = P[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
-  return lo.slice(0, -1).concat(up.slice(0, -1));
-}
 function merge() {
   const gs = new Set(multi.map(gidOf));
   if (sel && gs.size === 1 && !gs.has(undefined)) {          // one merged particle selected: M splits it back
@@ -174,10 +166,24 @@ function openImage(i) {
   document.getElementById("title").textContent = `${IMAGES[cur].name.replace(".tif", "")}  (${cur + 1}/${IMAGES.length})`;
   legend(); list(); info();
 }
-function path(p) {
-  const a = p.pts; ctx.beginPath(); ctx.moveTo(a[0], a[1]);
-  for (let k = 2; k < a.length; k += 2) ctx.lineTo(a[k], a[k + 1]);
-  ctx.closePath();
+function path(p, c = ctx) {
+  const a = p.pts; c.beginPath(); c.moveTo(a[0], a[1]);
+  for (let k = 2; k < a.length; k += 2) c.lineTo(a[k], a[k + 1]);
+  c.closePath();
+}
+// Merged particle drawn as the union of its pieces: one fill, and only the outer boundary.
+// Done on an offscreen layer: stroke every piece at double width, then erase the inside of every piece,
+// which removes the lines inside overlaps and leaves the outer half of the boundary.
+const layer = document.createElement("canvas"), lc = layer.getContext("2d");
+function drawUnion(ps, col, width, fill) {
+  layer.width = cv.width; layer.height = cv.height;
+  const d = devicePixelRatio, put = a => { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.drawImage(layer, 0, 0); ctx.restore(); };
+  lc.setTransform(d * view.s, 0, 0, d * view.s, d * view.x, d * view.y);
+  const each = f => ps.forEach(q => { path(q, lc); f(); });       // piece by piece: outline direction never matters
+  if (fill) { lc.fillStyle = col; each(() => lc.fill()); put(0.22); lc.clearRect(-1e5, -1e5, 2e5, 2e5); }
+  lc.lineJoin = "round"; lc.lineWidth = 2 * width / view.s; lc.strokeStyle = col; each(() => lc.stroke());
+  lc.globalCompositeOperation = "destination-out"; lc.fillStyle = "#000"; each(() => lc.fill());
+  lc.globalCompositeOperation = "source-over"; put(1);
 }
 function draw() {
   cv.width = main.clientWidth * devicePixelRatio; cv.height = main.clientHeight * devicePixelRatio;
@@ -193,22 +199,24 @@ function draw() {
     for (const p of IMAGES[cur].particles) {
       const c = clsOf(p), col = COLOR[c] || "#fff", g = gidOf(p);
       if (g) (groups[g] = groups[g] || []).push(p);
-      path(p);
-      if (fill) { ctx.globalAlpha = 0.22; ctx.fillStyle = col; ctx.fill(); ctx.globalAlpha = 1; }
-      ctx.lineWidth = (g ? 0.8 : multi.includes(p) ? 3.2 : 1.6) / view.s; ctx.strokeStyle = col;   // merged pieces: thin dashed
-      ctx.setLineDash(g ? [3 / view.s, 3 / view.s] : c === "not_virion" ? [6 / view.s, 4 / view.s] : []); ctx.stroke();
+      else {
+        path(p);
+        if (fill) { ctx.globalAlpha = 0.22; ctx.fillStyle = col; ctx.fill(); ctx.globalAlpha = 1; }
+        ctx.lineWidth = (multi.includes(p) ? 3.2 : 1.6) / view.s; ctx.strokeStyle = col;
+        ctx.setLineDash(c === "not_virion" ? [6 / view.s, 4 / view.s] : []); ctx.stroke();
+      }
       if (flag && p.reason && !(edits[p.id] && edits[p.id].reviewed)) {
         const b = p.box; ctx.setLineDash([]); ctx.lineWidth = 1 / view.s; ctx.strokeStyle = "#ffcf66";
         ctx.strokeRect(b[0] - 4, b[1] - 4, b[2] - b[0] + 8, b[3] - b[1] + 8);
       }
     }
     ctx.setLineDash([]);
-    for (const g in groups) {                // merged particle: one solid outline around all its pieces
-      const ps = groups[g], h = hull(ps); ctx.beginPath();
-      h.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
-      ctx.lineWidth = (multi.includes(ps[0]) ? 3.2 : 2.2) / view.s; ctx.strokeStyle = COLOR[clsOf(ps[0])] || "#fff"; ctx.stroke();
+    for (const g in groups) {                // merged particle: union of its pieces, outer boundary only
+      const ps = groups[g], on = multi.includes(ps[0]);
+      drawUnion(ps, COLOR[clsOf(ps[0])] || "#fff", on ? 3.2 : 1.6, fill);
+      if (on) drawUnion(ps, "#fff", 1, false);
     }
-    for (const q of multi) { path(q); ctx.lineWidth = 1 / view.s; ctx.strokeStyle = "#fff"; ctx.stroke(); }
+    for (const q of multi) if (!gidOf(q)) { path(q); ctx.lineWidth = 1 / view.s; ctx.strokeStyle = "#fff"; ctx.stroke(); }
   }
   ctx.restore();
   if (!(img.complete && img.naturalWidth)) {
