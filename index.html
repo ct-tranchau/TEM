@@ -30,8 +30,6 @@ button:hover{background:#464a50}
 #imglist div.cur{background:#4ea1ff33}
 #imglist div .p{color:var(--muted)}
 #imglist div.done .p{color:#6fcf7c}
-#help{font-size:12px;color:var(--muted)}
-#help b{color:var(--text);font-weight:600}
 #toast{position:absolute;right:12px;top:12px;background:#000c;padding:6px 10px;border-radius:4px;display:none}
 #title{position:absolute;left:12px;top:10px;background:#000a;padding:4px 8px;border-radius:4px;pointer-events:none}
 label{display:flex;align-items:center;gap:6px;cursor:pointer}
@@ -61,17 +59,12 @@ label{display:flex;align-items:center;gap:6px;cursor:pointer}
         <button id="od">Open images folder</button>
         <input type="file" id="dir" webkitdirectory multiple style="display:none">
       </div>
-      <div id="dirinfo" style="color:var(--muted);font-size:12px;margin-bottom:6px">images: click above and choose matlab_bundle_all/images (read locally, never uploaded)</div>
+      <div id="dirinfo" style="color:var(--muted);font-size:12px;margin-bottom:6px"></div>
       <div class="btns">
         <button id="dl">Download CSV</button>
         <button id="ld">Load CSV</button>
         <input type="file" id="file" accept=".csv" style="display:none">
       </div>
-    </section>
-    <section id="help">
-      <b>Click</b> select · <b>Shift+click</b> add pieces · <b>M</b> merge / unmerge · <b>1-8</b> set class · <b>Enter</b> accept as is ·
-      <b>Tab</b> next particle (flagged first) · <b>N / P</b> next / previous image ·
-      <b>scroll</b> zoom · <b>drag</b> pan · <b>0</b> fit image · <b>U</b> undo
     </section>
     <div id="imglist"></div>
   </div>
